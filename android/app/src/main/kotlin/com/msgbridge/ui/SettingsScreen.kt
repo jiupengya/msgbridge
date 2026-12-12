@@ -7,6 +7,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -239,6 +240,27 @@ private fun PermissionSection(context: Context) {
             granted = remember(tick) { isIgnoringBatteryOptimizations(context) },
             onClick = { requestIgnoreBatteryOptimizations(context) }
         )
+        // 相册同步要直接写 /storage/emulated/0/Pictures/Nikon，
+        // Android 11+ 只有「所有文件访问权限」能做到
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            PermissionRow(
+                title = "所有文件访问权限",
+                subtitle = "相册同步要直接写入 Pictures/Nikon",
+                granted = remember(tick) {
+                    runCatching { Environment.isExternalStorageManager() }.getOrDefault(false)
+                },
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                Uri.parse("package:${context.packageName}")
+                            )
+                        )
+                    }
+                }
+            )
+        }
         // 普通应用开不了 WiFi，只能借 Shizuku 的 shell 身份执行 cmd wifi
         PermissionRow(
             title = "Shizuku 授权",
