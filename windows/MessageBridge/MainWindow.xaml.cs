@@ -244,8 +244,54 @@ public sealed partial class MainWindow : Window
     private void OnViewSelectionChanged(SelectorBar sender, SelectorBarSelectionChangedEventArgs args)
     {
         var live = ReferenceEquals(sender.SelectedItem, LiveTab);
+        var history = ReferenceEquals(sender.SelectedItem, HistoryTab);
+        var photo = ReferenceEquals(sender.SelectedItem, PhotoTab);
+
         LiveView.Visibility = live ? Visibility.Visible : Visibility.Collapsed;
-        HistoryView.Visibility = live ? Visibility.Collapsed : Visibility.Visible;
+        HistoryView.Visibility = history ? Visibility.Visible : Visibility.Collapsed;
+        PhotoView.Visibility = photo ? Visibility.Visible : Visibility.Collapsed;
+
+        if (photo) RefreshPhotoPage();
+    }
+
+    // ---- 相册 ----
+
+    private void RefreshPhotoPage()
+    {
+        if (App.Current is not App app) return;
+        PhotoSourceText.Text = $"电脑：{app.PhotoSourceDir}";
+        PhotoTargetText.Text = "手机：/storage/emulated/0/Pictures/Nikon";
+    }
+
+    private async void OnPhotoSyncClicked(object sender, RoutedEventArgs e)
+    {
+        if (App.Current is not App app) return;
+
+        PhotoSyncButton.IsEnabled = false;
+        PhotoProgress.Visibility = Visibility.Visible;
+        PhotoProgress.Value = 0;
+        PhotoStatus.Text = "准备中…";
+
+        try
+        {
+            var ok = await app.RunPhotoSyncAsync(
+                onProgress: (done, total, current) => DispatcherQueue.TryEnqueue(() =>
+                {
+                    PhotoProgress.Maximum = Math.Max(1, total);
+                    PhotoProgress.Value = done;
+                    PhotoStatus.Text = string.IsNullOrEmpty(current)
+                        ? $"{done} / {total}"
+                        : $"{done} / {total} · {current}";
+                }),
+                onLog: msg => DispatcherQueue.TryEnqueue(() => PhotoStatus.Text = msg));
+
+            PhotoStatus.Text = ok ? "同步完成" : "同步失败";
+        }
+        finally
+        {
+            PhotoSyncButton.IsEnabled = true;
+            PhotoProgress.Visibility = Visibility.Collapsed;
+        }
     }
 
     /// <summary>切到指定页（托盘左键打开时默认落在实时通知）。</summary>

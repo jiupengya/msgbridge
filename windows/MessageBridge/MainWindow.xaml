@@ -30,6 +30,7 @@
                      SelectionChanged="OnViewSelectionChanged">
             <SelectorBarItem x:Name="LiveTab" Text="实时通知" IsSelected="True" />
             <SelectorBarItem x:Name="HistoryTab" Text="历史记录" />
+            <SelectorBarItem x:Name="PhotoTab" Text="相册" />
         </SelectorBar>
 
         <Grid Grid.Row="2">
@@ -185,6 +186,26 @@
                         </DataTemplate>
                     </ListView.ItemTemplate>
                 </ListView>
+            </Grid>
+
+            <!-- ================= 相册：电脑 → 手机 镜像 ================= -->
+            <Grid x:Name="PhotoView" Visibility="Collapsed">
+                <StackPanel Padding="24,16" Spacing="12" MaxWidth="560" HorizontalAlignment="Left">
+                    <TextBlock Text="相册同步" FontSize="20" FontWeight="SemiBold" />
+                    <TextBlock Style="{StaticResource HintTextStyle}" TextWrapping="Wrap"
+                               Text="把电脑照片目录里的 jpg 镜像到手机。电脑删掉的，手机上也会移除（挪进 .trash，不会真删）。" />
+
+                    <TextBlock x:Name="PhotoSourceText" FontSize="13" TextWrapping="Wrap" />
+                    <TextBlock x:Name="PhotoTargetText" FontSize="13" TextWrapping="Wrap" Opacity="0.75" />
+
+                    <Button x:Name="PhotoSyncButton" Content="同步到手机"
+                            Click="OnPhotoSyncClicked" />
+
+                    <ProgressBar x:Name="PhotoProgress" Minimum="0" Maximum="100" Value="0"
+                                 Visibility="Collapsed" Height="4" />
+                    <TextBlock x:Name="PhotoStatus" FontSize="12" Opacity="0.75"
+                               TextWrapping="Wrap" />
+                </StackPanel>
             </Grid>
         </Grid>
 

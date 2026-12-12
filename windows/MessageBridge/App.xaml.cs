@@ -82,6 +82,9 @@ public partial class App : Application
         /// 电脑靠它直接连手机的 SPP 端口，不需要广播发现。
         /// </summary>
         public string PhoneBluetoothMac { get; set; } = "68:C4:4C:3F:B3:D3";
+
+        /// <summary>电脑端照片目录：相册同步的唯一事实来源。</summary>
+        public string PhotoSourceDir { get; set; } = @"C:\Users\JiuPeng\Pictures\Nikon";
     }
 
     private Config _config = new();
@@ -275,6 +278,44 @@ public partial class App : Application
 
         Ui.TryEnqueue(Exit);
     }
+
+    /// <summary>
+    /// 跑一轮相册同步。UI 和命令行诊断都走这里。
+    /// 返回是否成功；全程通过回调汇报进度。
+    /// </summary>
+    public async Task<bool> RunPhotoSyncAsync(
+        Action<int, int, string>? onProgress = null,
+        Action<string>? onLog = null)
+    {
+        var conn = _server?.Connections.FirstOrDefault(c => c.IsPaired);
+        if (conn == null)
+        {
+            onLog?.Invoke("手机没连上");
+            return false;
+        }
+
+        var engine = new Core.PhotoSync.PhotoSyncEngine(
+            _config.PhotoSourceDir,
+            Path.Combine(_dataDir, "photo-sync.json"));
+
+        if (onLog != null) engine.Log += onLog;
+        if (onProgress != null) engine.Progress += onProgress;
+        engine.Log += LogAutoWifi;
+
+        _photoEngine = engine;
+        try
+        {
+            var plan = engine.ComputePlan(out var current);
+            return await engine.RunAsync(conn, plan, current).ConfigureAwait(false);
+        }
+        finally
+        {
+            _photoEngine = null;
+        }
+    }
+
+    /// <summary>电脑端照片目录，给界面显示用。</summary>
+    public string PhotoSourceDir => _config.PhotoSourceDir;
 
     /// <summary>
     /// 诊断入口：`--photo-sync` 等手机连上后跑一轮相册同步，过程写进 photo-sync.log。
