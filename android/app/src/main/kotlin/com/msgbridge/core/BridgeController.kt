@@ -118,8 +118,8 @@ object BridgeController {
             return photoReceiver()?.receive(path, size, mtime, input) ?: false
         }
 
-        override fun onFileDelete(path: String) {
-            photoReceiver()?.delete(path)
+        override fun onFileDelete(path: String): Boolean {
+            return photoReceiver()?.delete(path) ?: false
         }
 
         override fun onFileSyncDone(total: Int) {

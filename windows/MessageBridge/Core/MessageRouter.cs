@@ -45,6 +45,9 @@ public sealed class MessageRouter
     /// <summary>手机修改了 Windows 气泡开关（双向同步时后台线程回调）。</summary>
     public event Action<bool>? WindowsToastRequested;
 
+    /// <summary>手机确认一个同步文件已落盘（参数是相对路径）。</summary>
+    public event Action<string>? FileSyncAck;
+
     private readonly BridgeServer _server;
     private readonly TrustStore _trust;
     private readonly ConcurrentDictionary<string, PendingPair> _pendingPairs = new();
@@ -165,6 +168,10 @@ public sealed class MessageRouter
                 break;
             case Packet.Types.StateWindowsToast:
                 // 电脑自己就是该状态的权威来源，忽略手机回传
+                break;
+            case Packet.Types.FsAck:
+                if (!conn.IsPaired) return;
+                FileSyncAck?.Invoke(packet.Body["path"]?.GetValue<string>() ?? "");
                 break;
             default:
                 break;

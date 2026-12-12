@@ -90,6 +90,9 @@ public partial class App : Application
     private SppClient? _sppClient;
     private bool _bleBusy;
 
+    /// <summary>当前正在跑的相册同步引擎，用来接收手机的落盘确认</summary>
+    private Core.PhotoSync.PhotoSyncEngine? _photoEngine;
+
     /// <summary>把 "68:C4:4C:3F:B3:D3" 这种 MAC 文本转成 BluetoothAddress。</summary>
     private static ulong ParseMac(string mac)
     {
@@ -310,9 +313,17 @@ public partial class App : Application
                     Path.Combine(_dataDir, "photo-sync.json"));
                 engine.Log += L;
 
-                var plan = engine.ComputePlan(out var current);
-                var ok = await engine.RunAsync(conn, plan, current).ConfigureAwait(false);
-                L($"结果：{(ok ? "成功" : "失败")}");
+                _photoEngine = engine;
+                try
+                {
+                    var plan = engine.ComputePlan(out var current);
+                    var ok = await engine.RunAsync(conn, plan, current).ConfigureAwait(false);
+                    L($"结果：{(ok ? "成功" : "失败")}");
+                }
+                finally
+                {
+                    _photoEngine = null;
+                }
             }
         }
         catch (Exception ex)
@@ -400,6 +411,8 @@ public partial class App : Application
         _router.NotificationChanged += OnNotificationChanged;
         _router.InterruptionFilterChanged += OnInterruptionFilterChanged;
         _router.WindowsToastRequested += OnWindowsToastRequested;
+        // 相册同步：手机确认文件落盘后唤醒对应等待
+        _router.FileSyncAck += path => _photoEngine?.OnAck(path);
 
         _tray = new Tray();
         // 托盘事件在托盘自己的 STA 线程上触发，统一转回 UI 线程再动窗口

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json.Nodes;
 
 namespace MessageBridge.Core.PhotoSync;
@@ -25,6 +26,33 @@ public sealed class PhotoSyncEngine
 
     /// <summary>(已完成, 总数, 当前文件)</summary>
     public event Action<int, int, string>? Progress;
+
+    private readonly ConcurrentDictionary<string, TaskCompletionSource<bool>> _ackWaiters = new();
+
+    /// <summary>手机确认某个文件已经落盘。</summary>
+    public void OnAck(string path)
+    {
+        if (_ackWaiters.TryRemove(path, out var tcs)) tcs.TrySetResult(true);
+    }
+
+    private async Task<bool> WaitAckAsync(string path, TimeSpan timeout, CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _ackWaiters[path] = tcs;
+        try
+        {
+            return await tcs.Task.WaitAsync(timeout, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            Log?.Invoke($"等 {path} 的确认超时");
+            return false;
+        }
+        finally
+        {
+            _ackWaiters.TryRemove(path, out _);
+        }
+    }
 
     public SyncManifest LoadManifest() => SyncManifest.Load(_manifestPath);
 
@@ -82,28 +110,32 @@ public sealed class PhotoSyncEngine
             return false;
         }
 
-        // 2. 逐张上传（串行，简单可控）
+        // 2. 逐张上传（串行），每张等手机确认落盘才继续
         for (var i = 0; i < uploads.Count; i++)
         {
             ct.ThrowIfCancellationRequested();
             var change = uploads[i];
             Progress?.Invoke(i, uploads.Count, change.Path);
 
-            var ok = await Task.Run(() => SendFile(conn, change.Path, ct), ct)
-                .ConfigureAwait(false);
-            if (!ok)
+            if (!await SendFileAsync(conn, change.Path, ct).ConfigureAwait(false))
             {
-                Log?.Invoke($"传 {change.Path} 失败，本轮中止，清单保持旧版本");
+                Log?.Invoke($"传 {change.Path} 失败或没收到确认，本轮中止，清单保持旧版本");
                 return false;
             }
         }
 
-        // 3. 删除多余的
+        // 3. 删除多余的，同样等确认
         foreach (var change in plan.Deletes)
         {
             ct.ThrowIfCancellationRequested();
             conn.Send(Packet.Create(Packet.Types.FsDelete,
                 new JsonObject { ["path"] = change.Path }));
+
+            if (!await WaitAckAsync(change.Path, TimeSpan.FromSeconds(15), ct).ConfigureAwait(false))
+            {
+                Log?.Invoke($"删 {change.Path} 没收到确认，本轮中止");
+                return false;
+            }
         }
 
         // 4. 收尾
@@ -120,7 +152,20 @@ public sealed class PhotoSyncEngine
         return true;
     }
 
-    private bool SendFile(BridgeConnection conn, string relPath, CancellationToken ct)
+    /// <summary>发一张图并等手机确认落盘。</summary>
+    private async Task<bool> SendFileAsync(
+        BridgeConnection conn, string relPath, CancellationToken ct)
+    {
+        // 发送本身是同步阻塞的（写 socket），丢到线程池别卡 UI
+        var sent = await Task.Run(() => SendFileFrame(conn, relPath, ct), ct)
+            .ConfigureAwait(false);
+        if (!sent) return false;
+
+        // 等到手机真的写完再往下走：否则电脑先退出，最后一张会停在 .part
+        return await WaitAckAsync(relPath, TimeSpan.FromSeconds(30), ct).ConfigureAwait(false);
+    }
+
+    private bool SendFileFrame(BridgeConnection conn, string relPath, CancellationToken ct)
     {
         var full = Path.Combine(_root, relPath.Replace('/', Path.DirectorySeparatorChar));
         if (!File.Exists(full))

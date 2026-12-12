@@ -68,8 +68,8 @@ class BridgeClient(private val context: Context, private val listener: Listener)
          */
         fun onFileReceived(path: String, size: Long, mtime: Long, input: InputStream): Boolean
 
-        /** 电脑要求删一个文件（手机端挪进 .trash） */
-        fun onFileDelete(path: String)
+        /** 电脑要求删一个文件（手机端挪进 .trash）；返回是否成功 */
+        fun onFileDelete(path: String): Boolean
 
         /** 电脑宣告本轮同步结束 */
         fun onFileSyncDone(total: Int)
@@ -294,13 +294,23 @@ class BridgeClient(private val context: Context, private val listener: Listener)
                 val mtime = body?.optLong("mtime") ?: 0L
                 val input = rawInput
                 if (input != null && path.isNotEmpty() && size >= 0) {
-                    listener.onFileReceived(path, size, mtime, input)
+                    val ok = listener.onFileReceived(path, size, mtime, input)
+                    // 只在这个文件真的落盘之后才回 ack，电脑才会继续下一张
+                    if (ok) {
+                        send(BridgeProtocol.TYPE_FS_ACK, JSONObject().put("path", path))
+                    }
                 }
             }
             BridgeProtocol.TYPE_FS_DELETE -> {
                 val body = packet.optJSONObject("body")
                 val path = body?.optString("path") ?: ""
-                if (path.isNotEmpty()) listener.onFileDelete(path)
+                if (path.isNotEmpty()) {
+                    val ok = listener.onFileDelete(path)
+                    send(
+                        BridgeProtocol.TYPE_FS_ACK,
+                        JSONObject().put("path", path).put("ok", ok)
+                    )
+                }
             }
             BridgeProtocol.TYPE_FS_DONE -> {
                 val body = packet.optJSONObject("body")
