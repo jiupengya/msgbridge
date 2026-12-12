@@ -38,6 +38,13 @@
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
     <!--
+      相册同步：要把电脑推来的 jpg 直接写进 /storage/emulated/0/Pictures/Nikon。
+      Android 11+ 只有「所有文件访问权限」能写到公共目录下的任意位置，
+      SAF 也能做但每次读写都要过 DocumentFile，慢很多。自用软件，选前者。
+    -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+
+    <!--
       包可见性：Android 11 起应用默认「看不见」别的应用，
       getLaunchIntentForPackage() 会直接返回 null，按包名打开应用就失效了。
       这里只声明「带桌面入口的应用」，够用，也不必申请敏感的 QUERY_ALL_PACKAGES。

@@ -16,13 +16,15 @@ public sealed class BridgeConnection : IDisposable
     public bool IsPaired { get; set; }
 
     private readonly StreamWriter _writer;
+    private readonly Stream _rawStream;
     private readonly object _writeLock = new();
 
     public BridgeConnection(TcpClient tcp)
     {
         Tcp = tcp;
         RemoteIp = ((IPEndPoint)tcp.Client.RemoteEndPoint!).Address.ToString();
-        _writer = new StreamWriter(tcp.GetStream(), new UTF8Encoding(false)) { AutoFlush = true };
+        _rawStream = tcp.GetStream();
+        _writer = new StreamWriter(_rawStream, new UTF8Encoding(false)) { AutoFlush = true };
     }
 
     public bool Send(Packet packet)
@@ -32,6 +34,67 @@ public sealed class BridgeConnection : IDisposable
             try
             {
                 _writer.Write(packet.Serialize());
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 直接写原始字节，用于文件传输：
+    /// 先 <see cref="Send"/> 一个带 size 的 JSON 头，再调它把文件内容原样怼出去。
+    /// 和 StreamWriter 共用同一条底层流，AutoFlush 保证顺序不会乱。
+    /// </summary>
+    public bool SendRaw(byte[] buffer, int offset, int count)
+    {
+        lock (_writeLock)
+        {
+            try
+            {
+                _rawStream.Write(buffer, offset, count);
+                _rawStream.Flush();
+                return true;
+            }
+            catch
+            {
+                return false;
+            }
+        }
+    }
+
+    public bool SendRaw(byte[] buffer) => SendRaw(buffer, 0, buffer.Length);
+
+    /// <summary>
+    /// 原子地发「JSON 头 + 文件内容」。
+    ///
+    /// 头和内容必须在一把锁里写完：否则手机每 3 秒一次的 ping 会让这边回 pong，
+    /// 那个 pong 就可能插在头和字节之间，接收端当场错位。
+    /// </summary>
+    public bool SendFileFrame(Packet header, Stream content, long length, CancellationToken ct)
+    {
+        lock (_writeLock)
+        {
+            try
+            {
+                _writer.Write(header.Serialize());
+
+                var buf = new byte[256 * 1024];
+                var remaining = length;
+                while (remaining > 0)
+                {
+                    ct.ThrowIfCancellationRequested();
+                    var want = (int)Math.Min(buf.Length, remaining);
+                    var n = content.Read(buf, 0, want);
+                    if (n <= 0) return false;   // 文件比声明的短，宁可失败也不错位
+
+                    _rawStream.Write(buf, 0, n);
+                    remaining -= n;
+                }
+
+                _rawStream.Flush();
                 return true;
             }
             catch

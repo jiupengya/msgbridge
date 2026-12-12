@@ -76,4 +76,12 @@ object Prefs {
     var wifiFallbackEnabled: Boolean
         get() = sp.getBoolean("wifi_fallback_enabled", true)
         set(value) = sp.edit().putBoolean("wifi_fallback_enabled", value).apply()
+
+    // ---------------- 相册同步 ----------------
+
+    /** 手机端接收照片的固定目录（电脑端同名目录的镜像） */
+    var photoRoot: String
+        get() = sp.getString("photo_root", "/storage/emulated/0/Pictures/Nikon")
+            ?: "/storage/emulated/0/Pictures/Nikon"
+        set(value) = sp.edit().putString("photo_root", value).apply()
 }

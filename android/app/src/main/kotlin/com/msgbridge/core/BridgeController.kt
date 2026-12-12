@@ -62,6 +62,10 @@ object BridgeController {
     /** 是否有「勿扰访问权限」，没有就改不了系统勿扰 */
     val canSetDnd: StateFlow<Boolean> = _canSetDnd
 
+    private val _photoSyncDone = MutableStateFlow(0)
+    /** 最近一次相册同步完成时的文件总数（0 表示还没同步过） */
+    val photoSyncDone: StateFlow<Int> = _photoSyncDone
+
     private var appContext: Context? = null
     private var client: BridgeClient? = null
     private var onPairedHook: (() -> Unit)? = null
@@ -106,6 +110,23 @@ object BridgeController {
 
         override fun onOpenNotificationRequested(key: String, packageName: String) {
             openNotification(key, packageName)
+        }
+
+        override fun onFileReceived(
+            path: String, size: Long, mtime: Long, input: java.io.InputStream
+        ): Boolean {
+            val ctx = appContext ?: return false
+            return PhotoSyncReceiver(ctx).receive(path, size, mtime, input)
+        }
+
+        override fun onFileDelete(path: String) {
+            val ctx = appContext ?: return
+            PhotoSyncReceiver(ctx).delete(path)
+        }
+
+        override fun onFileSyncDone(total: Int) {
+            Log.i(TAG, "photo sync done, total=$total")
+            _photoSyncDone.value = total
         }
     }
 

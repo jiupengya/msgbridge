@@ -36,6 +36,29 @@ public sealed class Packet
         public const string Ping = "ping";
         public const string Pong = "pong";
         public const string Bye = "bye";
+
+        // ---------------- 相册同步 ----------------
+
+        /// <summary>电脑 -> 手机：本轮计划（要传哪些、删哪些）。</summary>
+        public const string FsPlan = "fs.plan";
+
+        /// <summary>
+        /// 电脑 -> 手机：紧跟一条文件内容。
+        /// body = {path, size, mtime}，之后是 size 字节原始数据（不是 JSON）。
+        /// </summary>
+        public const string FsPut = "fs.put";
+
+        /// <summary>电脑 -> 手机：删一个文件。</summary>
+        public const string FsDelete = "fs.delete";
+
+        /// <summary>电脑 -> 手机：本轮结束。</summary>
+        public const string FsDone = "fs.done";
+
+        /// <summary>手机 -> 电脑：请求开始同步（手机端主动拉）。</summary>
+        public const string FsRequest = "fs.request";
+
+        /// <summary>手机 -> 电脑：一个文件处理完的确认。</summary>
+        public const string FsAck = "fs.ack";
     }
 
     public string Type { get; init; } = "";

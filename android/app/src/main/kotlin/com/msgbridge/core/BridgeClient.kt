@@ -16,8 +16,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
-import java.io.BufferedReader
+import java.io.BufferedInputStream
 import java.io.BufferedWriter
+import java.io.ByteArrayOutputStream
+import java.io.InputStream
 import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.InetSocketAddress
@@ -59,6 +61,18 @@ class BridgeClient(private val context: Context, private val listener: Listener)
 
         /** 电脑端点了某条通知：key 可能已失效，packageName 用于退化成打开应用 */
         fun onOpenNotificationRequested(key: String, packageName: String)
+
+        /**
+         * 电脑要推一个文件过来：紧跟在这条 JSON 头后面的是 [size] 字节原始内容，
+         * 必须从 [input] 恰好读走这么多字节。返回是否成功。
+         */
+        fun onFileReceived(path: String, size: Long, mtime: Long, input: InputStream): Boolean
+
+        /** 电脑要求删一个文件（手机端挪进 .trash） */
+        fun onFileDelete(path: String)
+
+        /** 电脑宣告本轮同步结束 */
+        fun onFileSyncDone(total: Int)
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -69,6 +83,10 @@ class BridgeClient(private val context: Context, private val listener: Listener)
     private var socket: Socket? = null
     private var writer: BufferedWriter? = null
     private var connectJob: Job? = null
+
+    /** 当前连接上的原始输入流，文件传输直接从这儿读字节（不能经过任何 Reader） */
+    @Volatile
+    private var rawInput: BufferedInputStream? = null
 
     private val connectivityManager =
         context.applicationContext.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -190,13 +208,36 @@ class BridgeClient(private val context: Context, private val listener: Listener)
     }
 
     private suspend fun readLoop(s: Socket) {
-        val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
-        while (running) {
-            val line = reader.readLine() ?: break
-            if (line.isBlank()) continue
-            val packet = BridgeProtocol.parse(line) ?: continue
-            handlePacket(packet)
+        val input = BufferedInputStream(s.getInputStream())
+        rawInput = input
+        try {
+            while (running) {
+                val line = readLine(input) ?: break
+                if (line.isBlank()) continue
+                val packet = BridgeProtocol.parse(line) ?: continue
+                handlePacket(packet)
+            }
+        } finally {
+            rawInput = null
         }
+    }
+
+    /**
+     * 自己按字节读到换行，不用 BufferedReader。
+     *
+     * 原因是文件传输：电脑在 JSON 头之后会直接怼原始字节，如果这里用
+     * BufferedReader，它会预读一块数据进自己的缓冲，之后再去 InputStream
+     * 读二进制就错位了。自己逐字节读（底层仍是 BufferedInputStream）就不会。
+     */
+    private fun readLine(input: InputStream): String? {
+        val buf = ByteArrayOutputStream(256)
+        while (true) {
+            val b = input.read()
+            if (b == -1) return if (buf.size() == 0) null else buf.toString("UTF-8")
+            if (b == '\n'.code) break
+            if (b != '\r'.code) buf.write(b)
+        }
+        return buf.toString("UTF-8")
     }
 
     private suspend fun handlePacket(packet: JSONObject) {
@@ -243,6 +284,27 @@ class BridgeClient(private val context: Context, private val listener: Listener)
                     body?.optString("id") ?: "",
                     body?.optString("packageName") ?: ""
                 )
+            }
+            BridgeProtocol.TYPE_FS_PUT -> {
+                // 这条 JSON 头后面紧跟着 size 字节原始内容，必须当场从流里读走，
+                // 否则后面的 JSON 行会被这堆字节顶掉
+                val body = packet.optJSONObject("body")
+                val path = body?.optString("path") ?: ""
+                val size = body?.optLong("size") ?: 0L
+                val mtime = body?.optLong("mtime") ?: 0L
+                val input = rawInput
+                if (input != null && path.isNotEmpty() && size >= 0) {
+                    listener.onFileReceived(path, size, mtime, input)
+                }
+            }
+            BridgeProtocol.TYPE_FS_DELETE -> {
+                val body = packet.optJSONObject("body")
+                val path = body?.optString("path") ?: ""
+                if (path.isNotEmpty()) listener.onFileDelete(path)
+            }
+            BridgeProtocol.TYPE_FS_DONE -> {
+                val body = packet.optJSONObject("body")
+                listener.onFileSyncDone(body?.optInt("total") ?: 0)
             }
         }
     }

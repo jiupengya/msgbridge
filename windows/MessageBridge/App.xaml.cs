@@ -198,6 +198,56 @@ public partial class App : Application
         InitializeComponent();
     }
 
+    /// <summary>
+    /// 诊断入口：`--photo-sync` 等手机连上后跑一轮相册同步，过程写进 photo-sync.log。
+    /// 用来在没人点按钮的时候验证传输链路。
+    /// </summary>
+    private async Task RunPhotoSyncTestAsync()
+    {
+        var log = new System.Text.StringBuilder();
+        var logPath = Path.Combine(AppContext.BaseDirectory, "photo-sync.log");
+        void L(string s)
+        {
+            log.AppendLine($"{DateTime.Now:HH:mm:ss.fff} {s}");
+            try { File.WriteAllText(logPath, log.ToString()); } catch { }
+        }
+
+        try
+        {
+            L("等待手机连接…");
+            BridgeConnection? conn = null;
+            for (var i = 0; i < 60 && conn == null; i++)
+            {
+                await Task.Delay(500).ConfigureAwait(false);
+                conn = _server?.Connections.FirstOrDefault(c => c.IsPaired);
+            }
+
+            if (conn == null)
+            {
+                L("手机没连上，放弃");
+            }
+            else
+            {
+                L($"已连接 {conn.DeviceName}");
+
+                var engine = new Core.PhotoSync.PhotoSyncEngine(
+                    @"C:\Users\JiuPeng\Pictures\Nikon",
+                    Path.Combine(_dataDir, "photo-sync.json"));
+                engine.Log += L;
+
+                var plan = engine.ComputePlan(out var current);
+                var ok = await engine.RunAsync(conn, plan, current).ConfigureAwait(false);
+                L($"结果：{(ok ? "成功" : "失败")}");
+            }
+        }
+        catch (Exception ex)
+        {
+            L("error: " + ex);
+        }
+
+        Ui.TryEnqueue(Exit);
+    }
+
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
         Ui = DispatcherQueue.GetForCurrentThread();
@@ -320,6 +370,12 @@ public partial class App : Application
         _mainWindow.InterruptionFilterToggled += OnLocalDndToggle;
         _mainWindow.ClearPhoneNotificationsRequested += OnClearPhoneNotifications;
         _mainWindow.OpenOnPhoneRequested += OnOpenOnPhone;
+
+        // 诊断入口：--photo-sync 跑一轮相册同步，过程写进 photo-sync.log
+        if (Environment.GetCommandLineArgs().Contains("--photo-sync"))
+        {
+            _ = RunPhotoSyncTestAsync();
+        }
 
         // 静默启动：默认不显示主窗口，只常驻托盘。
         // 想看通知/历史从托盘左键打开。

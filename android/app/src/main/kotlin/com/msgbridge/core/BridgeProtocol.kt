@@ -56,6 +56,29 @@ object BridgeProtocol {
     const val TYPE_PONG = "pong"
     const val TYPE_BYE = "bye"
 
+    // ---------------- 相册同步 ----------------
+
+    /** 电脑 -> 手机：本轮同步计划（要传哪些、删哪些） */
+    const val TYPE_FS_PLAN = "fs.plan"
+
+    /**
+     * 电脑 -> 手机：紧跟一条文件内容。
+     * body = {path, size, mtime}，之后直接跟 size 字节原始数据（不是 JSON）。
+     */
+    const val TYPE_FS_PUT = "fs.put"
+
+    /** 电脑 -> 手机：删一个文件（手机端挪进 .trash） */
+    const val TYPE_FS_DELETE = "fs.delete"
+
+    /** 电脑 -> 手机：本轮结束 */
+    const val TYPE_FS_DONE = "fs.done"
+
+    /** 手机 -> 电脑：请求开始同步（手机端主动拉） */
+    const val TYPE_FS_REQUEST = "fs.request"
+
+    /** 手机 -> 电脑：收到一个文件 / 处理完一条删除的确认 */
+    const val TYPE_FS_ACK = "fs.ack"
+
     const val DEFAULT_PORT = 17001
     const val PROTOCOL_VERSION = 1
 
