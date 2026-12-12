@@ -199,6 +199,81 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// 诊断入口：`--speed-test` 往手机发一个 200MB 文件，测纯 TCP 吞吐。
+    /// 用来区分瓶颈是在网络，还是在每张图的固定开销上。
+    /// </summary>
+    private async Task RunSpeedTestAsync()
+    {
+        var sb = new System.Text.StringBuilder();
+        var logPath = Path.Combine(AppContext.BaseDirectory, "speed-test.log");
+        void L(string s)
+        {
+            sb.AppendLine($"{DateTime.Now:HH:mm:ss.fff} {s}");
+            try { File.WriteAllText(logPath, sb.ToString()); } catch { }
+        }
+
+        try
+        {
+            L("等待手机连接…");
+            BridgeConnection? conn = null;
+            for (var i = 0; i < 60 && conn == null; i++)
+            {
+                await Task.Delay(500).ConfigureAwait(false);
+                conn = _server?.Connections.FirstOrDefault(c => c.IsPaired);
+            }
+
+            if (conn == null)
+            {
+                L("手机没连上");
+                Ui.TryEnqueue(Exit);
+                return;
+            }
+
+            const long size = 200L * 1024 * 1024;
+            var tmp = Path.Combine(Path.GetTempPath(), "mb-speed.bin");
+
+            L("准备 200 MB 测试文件…");
+            using (var fs = File.Create(tmp))
+            {
+                fs.SetLength(size);   // 稀疏文件，读起来不占磁盘
+            }
+
+            var header = Packet.Create(Packet.Types.FsPut,
+                new System.Text.Json.Nodes.JsonObject
+                {
+                    ["path"] = "_speedtest.bin",
+                    ["size"] = size,
+                    ["mtime"] = 0
+                });
+
+            using var src = File.OpenRead(tmp);
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var ok = conn.SendFileFrame(header, src, size, CancellationToken.None);
+            sw.Stop();
+
+            var mb = size / 1024.0 / 1024.0;
+            L($"发送{(ok ? "成功" : "失败")}：{mb:F0} MB / {sw.Elapsed.TotalSeconds:F2} s = {mb / sw.Elapsed.TotalSeconds:F1} MB/s");
+        }
+        catch (Exception ex)
+        {
+            L("error: " + ex);
+        }
+
+        // 文件句柄释放后再删
+        try
+        {
+            var tmp2 = Path.Combine(Path.GetTempPath(), "mb-speed.bin");
+            if (File.Exists(tmp2)) File.Delete(tmp2);
+        }
+        catch
+        {
+            // 忽略
+        }
+
+        Ui.TryEnqueue(Exit);
+    }
+
+    /// <summary>
     /// 诊断入口：`--photo-sync` 等手机连上后跑一轮相册同步，过程写进 photo-sync.log。
     /// 用来在没人点按钮的时候验证传输链路。
     /// </summary>
@@ -375,6 +450,12 @@ public partial class App : Application
         if (Environment.GetCommandLineArgs().Contains("--photo-sync"))
         {
             _ = RunPhotoSyncTestAsync();
+        }
+
+        // 诊断入口：--speed-test 发一个 200MB 文件测纯吞吐
+        if (Environment.GetCommandLineArgs().Contains("--speed-test"))
+        {
+            _ = RunSpeedTestAsync();
         }
 
         // 静默启动：默认不显示主窗口，只常驻托盘。

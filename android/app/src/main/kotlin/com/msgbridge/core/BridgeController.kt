@@ -115,19 +115,26 @@ object BridgeController {
         override fun onFileReceived(
             path: String, size: Long, mtime: Long, input: java.io.InputStream
         ): Boolean {
-            val ctx = appContext ?: return false
-            return PhotoSyncReceiver(ctx).receive(path, size, mtime, input)
+            return photoReceiver()?.receive(path, size, mtime, input) ?: false
         }
 
         override fun onFileDelete(path: String) {
-            val ctx = appContext ?: return
-            PhotoSyncReceiver(ctx).delete(path)
+            photoReceiver()?.delete(path)
         }
 
         override fun onFileSyncDone(total: Int) {
+            // 一轮结束才批量通知媒体库，比一张一扫快得多
+            photoReceiver()?.flushMediaScan()
             Log.i(TAG, "photo sync done, total=$total")
             _photoSyncDone.value = total
         }
+    }
+
+    private var photoReceiverInstance: PhotoSyncReceiver? = null
+
+    private fun photoReceiver(): PhotoSyncReceiver? {
+        val ctx = appContext ?: return null
+        return photoReceiverInstance ?: PhotoSyncReceiver(ctx).also { photoReceiverInstance = it }
     }
 
     fun start(context: Context) {

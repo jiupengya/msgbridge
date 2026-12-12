@@ -20,11 +20,16 @@ class PhotoSyncReceiver(private val context: Context) {
 
     companion object {
         private const val TAG = "MsgBridge/PhotoSync"
-        private const val BufferSize = 64 * 1024
+
+        /** 读写块先开大：64 KB 时系统调用次数太多，256 KB 明显快一些 */
+        private const val BufferSize = 256 * 1024
     }
 
     private val root: File
         get() = File(Prefs.photoRoot)
+
+    /** 本轮写成功的文件，等全部收完再一次性通知媒体库 */
+    private val pendingScan = mutableListOf<String>()
 
     fun rootExists(): Boolean = root.exists() || root.mkdirs()
 
@@ -65,12 +70,9 @@ class PhotoSyncReceiver(private val context: Context) {
                 return false
             }
 
-            // 让系统的相册立刻能看到这张
-            runCatching {
-                MediaScannerConnection.scanFile(
-                    context, arrayOf(target.absolutePath), null, null
-                )
-            }
+            // 媒体库扫描很贵（要写数据库 + 生成缩略图），一张一扫会把写入拖慢，
+            // 先攒着，等本轮结束再批量通知
+            synchronized(pendingScan) { pendingScan.add(target.absolutePath) }
             Log.i(TAG, "收到 $path (${size} 字节)")
             true
         } catch (e: Exception) {
@@ -80,8 +82,24 @@ class PhotoSyncReceiver(private val context: Context) {
         }
     }
 
-    /** 删除：不真删，挪进 .trash/yyyyMMdd/ 保留原相对路径。 */
-    fun delete(path: String): Boolean {
+    /**
+     * 本轮收完，一次性把新文件告诉媒体库。
+     * 一张一扫太贵，批量扫既快又不会和写入抢 IO。
+     */
+    fun flushMediaScan() {
+        val paths = synchronized(pendingScan) {
+            val copy = pendingScan.toList()
+            pendingScan.clear()
+            copy
+        }
+        if (paths.isEmpty()) return
+        runCatching {
+            MediaScannerConnection.scanFile(context, paths.toTypedArray(), null, null)
+            Log.i(TAG, "媒体库扫描 ${paths.size} 个文件")
+        }
+    }
+
+    /** 删除：不真删，挪进 .trash/yyyyMMdd/ 保留原相对路径。 */    fun delete(path: String): Boolean {
         return try {
             val target = resolve(path) ?: return false
             if (!target.exists()) return true
