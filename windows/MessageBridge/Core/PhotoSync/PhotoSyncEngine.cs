@@ -86,6 +86,13 @@ public sealed class PhotoSyncEngine
         if (plan.IsEmpty)
         {
             Log?.Invoke("没有变化，跳过");
+            // 手机端主动拉的时候在等这个信号，没变化也要回一声
+            conn.Send(Packet.Create(Packet.Types.FsDone, new JsonObject
+            {
+                ["ok"] = true,
+                ["total"] = current.Count,
+                ["unchanged"] = true
+            }));
             return true;
         }
 

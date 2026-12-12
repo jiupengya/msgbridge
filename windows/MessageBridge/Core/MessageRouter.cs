@@ -48,6 +48,9 @@ public sealed class MessageRouter
     /// <summary>手机确认一个同步文件已落盘（参数是相对路径）。</summary>
     public event Action<string>? FileSyncAck;
 
+    /// <summary>手机请求开始一轮相册同步。</summary>
+    public event Action<BridgeConnection>? PhotoSyncRequested;
+
     private readonly BridgeServer _server;
     private readonly TrustStore _trust;
     private readonly ConcurrentDictionary<string, PendingPair> _pendingPairs = new();
@@ -172,6 +175,10 @@ public sealed class MessageRouter
             case Packet.Types.FsAck:
                 if (!conn.IsPaired) return;
                 FileSyncAck?.Invoke(packet.Body["path"]?.GetValue<string>() ?? "");
+                break;
+            case Packet.Types.FsRequest:
+                if (!conn.IsPaired) return;
+                PhotoSyncRequested?.Invoke(conn);
                 break;
             default:
                 break;

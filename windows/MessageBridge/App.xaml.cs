@@ -95,6 +95,7 @@ public partial class App : Application
 
     /// <summary>当前正在跑的相册同步引擎，用来接收手机的落盘确认</summary>
     private Core.PhotoSync.PhotoSyncEngine? _photoEngine;
+    private bool _photoSyncing;
 
     /// <summary>把 "68:C4:4C:3F:B3:D3" 这种 MAC 文本转成 BluetoothAddress。</summary>
     private static ulong ParseMac(string mac)
@@ -287,6 +288,12 @@ public partial class App : Application
         Action<int, int, string>? onProgress = null,
         Action<string>? onLog = null)
     {
+        if (_photoSyncing)
+        {
+            onLog?.Invoke("已经在同步了");
+            return false;
+        }
+
         var conn = _server?.Connections.FirstOrDefault(c => c.IsPaired);
         if (conn == null)
         {
@@ -294,6 +301,7 @@ public partial class App : Application
             return false;
         }
 
+        _photoSyncing = true;
         var engine = new Core.PhotoSync.PhotoSyncEngine(
             _config.PhotoSourceDir,
             Path.Combine(_dataDir, "photo-sync.json"));
@@ -310,6 +318,7 @@ public partial class App : Application
         }
         finally
         {
+            _photoSyncing = false;
             _photoEngine = null;
         }
     }
@@ -454,6 +463,11 @@ public partial class App : Application
         _router.WindowsToastRequested += OnWindowsToastRequested;
         // 相册同步：手机确认文件落盘后唤醒对应等待
         _router.FileSyncAck += path => _photoEngine?.OnAck(path);
+        // 手机端主动拉：跑一轮同步（不 await，让路由线程立刻回去继续收包）
+        _router.PhotoSyncRequested += conn =>
+        {
+            _ = RunPhotoSyncAsync();
+        };
 
         _tray = new Tray();
         // 托盘事件在托盘自己的 STA 线程上触发，统一转回 UI 线程再动窗口

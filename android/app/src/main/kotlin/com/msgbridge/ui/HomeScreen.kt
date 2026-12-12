@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +36,7 @@ import com.msgbridge.core.BridgeController
 import com.msgbridge.core.BridgeProtocol
 import com.msgbridge.core.ConnectionState
 import com.msgbridge.core.Prefs
+import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Surface
@@ -93,6 +95,9 @@ fun HomeScreen(onOpenSettings: () -> Unit) {
                     VSpace(12)
                     PairCard()
                 }
+
+                VSpace(12)
+                PhotoSyncCard()
 
                 VSpace(12)
                 SwitchesCard()
@@ -348,6 +353,49 @@ private fun WifiFallbackCard() {
                 it,
                 style = MiuixTheme.textStyles.body2,
                 color = MiuixTheme.colorScheme.onBackgroundVariant
+            )
+        }
+    }
+}
+
+// ---------------- 相册同步 ----------------
+
+@Composable
+private fun PhotoSyncCard() {
+    val done by BridgeController.photoSyncDone.collectAsState()
+    var requested by remember { mutableStateOf(false) }
+
+    // 「已请求」只是给个即时反馈，几秒后自动复位
+    LaunchedEffect(requested) {
+        if (requested) {
+            delay(4000)
+            requested = false
+        }
+    }
+
+    SectionCard(title = "相册同步") {
+        Text(
+            "电脑上的 Nikon 文件夹会镜像到手机的 Pictures/Nikon。" +
+                "电脑删掉的，手机上会挪进 .trash，不会真删。",
+            style = MiuixTheme.textStyles.body2,
+            color = MiuixTheme.colorScheme.onBackgroundVariant
+        )
+        VSpace(8)
+        Button(
+            onClick = {
+                requested = true
+                BridgeController.requestPhotoSync()
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(if (requested) "已请求，电脑正在同步…" else "从电脑拉取相册")
+        }
+        if (done > 0) {
+            VSpace(6)
+            Text(
+                "上次同步完成：$done 张",
+                style = MiuixTheme.textStyles.body2,
+                color = MiuixTheme.colorScheme.primary
             )
         }
     }

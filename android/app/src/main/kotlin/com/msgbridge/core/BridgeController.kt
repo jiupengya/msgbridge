@@ -196,6 +196,12 @@ object BridgeController {
         client?.send(type, body)
     }
 
+    /** 手机端主动请求电脑跑一轮相册同步 */
+    fun requestPhotoSync() {
+        Log.i(TAG, "request photo sync")
+        send(BridgeProtocol.TYPE_FS_REQUEST)
+    }
+
     // ---------------- Windows 气泡开关 ----------------
 
     /** 手机端点开关：发指令给电脑，等电脑回 state.windowsToast 确认 */
